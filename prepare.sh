@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-archive=$(mktemp)
+archive=seenone-temp.zip
 trap 'rm -f "$archive"' EXIT
 cat Unity034.part00 Unity034.part01 Unity034.part02 Unity034.part03 > "$archive"
 if command -v sha256sum >/dev/null; then
