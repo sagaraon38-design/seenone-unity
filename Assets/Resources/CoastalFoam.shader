@@ -10,24 +10,32 @@ Shader "SeeNone/CoastalFoam"
         Pass
         {
             CGPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #include "UnityCG.cginc"
-            struct Varyings { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
+            #include "ShoreFoam.cginc"
+            struct Varyings
+            {
+                float4 position : SV_POSITION;
+                float3 world : TEXCOORD0;
+                float4 screen : TEXCOORD1;
+            };
             fixed4 _Color;
             Varyings vert(appdata_base input)
             {
                 Varyings result;
                 result.position = UnityObjectToClipPos(input.vertex);
-                result.uv = input.texcoord.xy;
+                result.world = mul(unity_ObjectToWorld, input.vertex).xyz;
+                result.screen = ComputeScreenPos(result.position);
                 return result;
             }
             fixed4 frag(Varyings input) : SV_Target
             {
                 fixed4 color = _Color;
-                float edge = saturate(1.0 - abs(input.uv.y * 2.0 - 1.0));
-                float ends = sin(saturate(input.uv.x) * UNITY_PI);
-                color.a *= edge * ends * (0.61 + 0.39 * sin(input.uv.x * 47.0 + _Time.y));
+                float3 ray = _WorldSpaceCameraPos - input.world;
+                float depth = WaterColumn(input.screen, ray.y);
+                color.a *= ShoreAlpha(input.world.xz, depth, ray.y, length(ray));
                 return color;
             }
             ENDCG

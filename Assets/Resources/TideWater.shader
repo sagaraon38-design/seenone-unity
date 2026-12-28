@@ -34,7 +34,7 @@ Shader "SeeNone/TideWater"
                 float4 screen : TEXCOORD1;
             };
 
-            UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
+            #include "ShoreFoam.cginc"
             sampler2D _Sky,_Mirror;
             float4x4 _MirrorVP; half _MirrorWeight;
             half4 _Near, _Horizon;
@@ -47,7 +47,6 @@ Shader "SeeNone/TideWater"
                 output.clip = UnityObjectToClipPos(input.vertex);
                 output.world = mul(unity_ObjectToWorld, input.vertex).xyz;
                 output.screen = ComputeScreenPos(output.clip);
-                output.screen.z = -UnityObjectToViewPos(input.vertex).z;
                 return output;
             }
 
@@ -74,7 +73,7 @@ Shader "SeeNone/TideWater"
                 float fresnel = 0.025 + 0.975 * pow(1.0 - facing, 4.0);
                 float3 reflection = reflect(-v, n);
                 float elevation = asin(clamp(reflection.y, -1.0, 1.0)) * 0.3183099;
-                float2 reflectedUV = float2(frac(atan2(reflection.z, reflection.x) * 0.15915494 + 0.54), elevation + 0.5);
+                float2 reflectedUV = float2(atan2(reflection.z, reflection.x) * 0.15915494 + 0.54, elevation + 0.5);
                 half3 sky = tex2D(_Sky, reflectedUV).rgb;
                 sky = lerp(_Horizon.rgb * 0.86h, sky * 0.67h, smoothstep(0.0, 0.32, reflection.y));
                 sky = lerp(sky, _Horizon.rgb * (0.80h - saturate(reflection.y) * 0.40h), _Night);
@@ -89,26 +88,16 @@ Shader "SeeNone/TideWater"
                     float2 border=min(m,1-m);
                     sky=lerp(sky,tex2D(_Mirror,saturate(m)).rgb,_MirrorWeight*saturate(min(border.x,border.y)*15));
                 }
-                float rawDepth = SAMPLE_DEPTH_TEXTURE_PROJ(_CameraDepthTexture, UNITY_PROJ_COORD(input.screen));
-                float throughWater = max(0.0, LinearEyeDepth(rawDepth) - input.screen.z);
-                float verticalDepth = throughWater * max(0.14, abs(v.y));
+                float verticalDepth = WaterColumn(input.screen, ray.y);
                 float underwater = step(ray.y, 0.0);
                 float depthBlend = 1.0 - exp2(-verticalDepth * 0.87);
                 half3 water = lerp(_Near.rgb * half3(1.65h, 2.13h, 1.97h), _Near.rgb, depthBlend);
                 water *= 1.0 + (textureDrift.x * 0.08 + sin(c - b) * 0.06) * waveFade;
 
-                float netA = abs(sin(rippleA + 1.2 * sin(b + t*.31)));
-                float netB = abs(sin(rippleB*.78 + sin(c*.7)));
-                float caustic = 1.0 - smoothstep(.025,.17,min(netA,netB));
-                water += half3(.028,.102,.083)*caustic*((1-depthBlend)*waveFade*(1-_Night)*(1-_Storm)*(1-underwater));
-                float phase = sin(verticalDepth * 14.5 - t * 2.3 + sin(a * 0.72) * 0.9 + sin(b) * 0.55);
-                float lace = sin(rippleA + sin(rippleB * 0.7) * 0.72) * sin(rippleB);
-                float shore = (1.0 - smoothstep(0.10, 0.82, verticalDepth)) * waveFade * (1.0 - underwater);
-                float foam = shore * (smoothstep(0.57, 0.94, phase + lace * 0.37)
-                    * smoothstep(-0.34, 0.38, lace) + 0.56 * (1.0 - smoothstep(0.025, 0.11, verticalDepth)));
+                float foam = ShoreAlpha(p, verticalDepth, ray.y, distanceToWater);
                 float glint = pow(saturate(dot(n, normalize(v + _SunDir.xyz))), 87.0) * _Glint * (1.0 - _Storm * 0.68);
                 half3 color = lerp(water, sky, fresnel * (1.0 - underwater * 0.49));
-                color+=half3(.012,.29,.32)*foam*_Night*pow(saturate(lace+.26),3)*(1-_Storm);
+                color+=half3(.012,.29,.32)*foam*_Night*foam*(1-_Storm);
                 color += glint * half3(0.98h, 0.80h, 0.58h);
                 color = lerp(color, lerp(half3(0.78h, 0.89h, 0.82h), half3(0.25h, 0.37h, 0.40h), _Night), saturate(foam));
                 float fog = unity_FogParams.x * distanceToWater;

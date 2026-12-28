@@ -46,10 +46,17 @@ Shader "SeeNone/CoastGround"
         void surf(Input input, inout SurfaceOutput output)
         {
             float2 p = input.worldPos.xz;
+            float shore = input.worldPos.y - _SeeNoneTide;
+            float submerged = smoothstep(0.0, 0.65, -shore);
+            // Keep UVs continuous across tide and tile boundaries. All maps
+            // share the same offset so normal and roughness stay registered.
+            float broadPatch = field(p * 0.36);
+            float2 bend = float2(broadPatch, field(p * 0.31 + 17.7)) - 0.5;
+            p += bend * (0.32 * submerged);
             half3 n = normalize(WorldNormalVector(input, half3(0, 0, 1)));
             half4 w = input.color;
             half patches = tex2D(_Moss, p * 0.068 + float2(0.15, 0.41)).g;
-            patches=lerp(patches,field(p*.36)*.7+field(p*1.48)*.3,.48);
+            patches=lerp(patches,broadPatch*.7+field(p*1.48)*.3,.48);
             w = max(0.0, w + (patches - 0.44) * half4(0.0, 0.28, -0.12, -0.16));
             w /= max(dot(w, half4(1, 1, 1, 1)), 0.001);
 
@@ -63,7 +70,6 @@ Shader "SeeNone/CoastGround"
             half3 albedo = sand * w.r + moss * w.g + stone * w.b + soil * w.a;
             albedo *= (0.39 + patches * 0.19 + detail * 0.14);
 
-            float shore = input.worldPos.y - _SeeNoneTide;
             half wet = 1.0 - smoothstep(-0.2, 0.82, shore + detail * 0.38);
             output.Albedo = albedo * lerp(half3(1.02, 1.02, 1.0), half3(0.59, 0.69, 0.72), wet);
             half3 fineSand = UnpackNormal(tex2D(_SandNormal, p * 0.77));
@@ -77,6 +83,9 @@ Shader "SeeNone/CoastGround"
             half polish=1.-micro.g*(1.-wet*.63);
             output.Specular=.09+.52*polish;
             output.Gloss=.015+polish*polish*.39;
+            // Suppress the repeating wet specular pattern beneath the water.
+            output.Normal = normalize(lerp(output.Normal, half3(0,0,1), 0.70 * submerged));
+            output.Gloss *= 1.0 - 0.94 * submerged;
             output.Alpha = 1.0;
         }
         ENDCG
