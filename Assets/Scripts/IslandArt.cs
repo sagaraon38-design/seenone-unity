@@ -332,7 +332,33 @@ namespace SeeNone
         {
             var material = new Material(Resources.Load<Shader>("IslandSurface")) { name = title, color = color };
             if (texture != null)
+            {
                 material.mainTexture = Resources.Load<Texture2D>(texture);
+                // Only tiled materials use the UV perturbation. Scan atlases and
+                // canopy alpha edges keep the original UV mapping.
+                string arm = null;
+                switch (texture)
+                {
+                    case "Ground/Stone": arm = "Ground/StoneARM"; normals ??= "Ground/StoneNormal"; break;
+                    case "Props/PlankColor": arm = "Ground/PlankARM"; break;
+                    case "Props/CanvasColor": arm = "Ground/CanvasARM"; break;
+                    case "Props/AlloyColor": arm = "Ground/AlloyARM"; break;
+                    case "Props/Bark": normals ??= "Props/BarkNormal"; break;
+                }
+                if (arm != null)
+                {
+                    Texture2D packed = Resources.Load<Texture2D>(arm);
+                    if (packed != null)
+                    {
+                        material.SetTexture("_ARMMap", packed);
+                        material.EnableKeyword("_SEE_ARM");
+                    }
+                }
+                if (texture == "Ground/Stone" || texture == "Props/Bark" ||
+                    texture == "Props/PlankColor" || texture == "Props/CanvasColor" ||
+                    texture == "Props/AlloyColor")
+                    material.EnableKeyword("_SEE_TILE");
+            }
             if (normals != null)
             {
                 Texture2D map = Resources.Load<Texture2D>(normals);
