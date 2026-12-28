@@ -41,6 +41,13 @@ Shader "SeeNone/TideWater"
             float4 _SunDir;
             half _Glint, _Night, _Storm;
 
+            float WaveBand(float phase, float distanceToWater, float maxDistance)
+            {
+                float footprint = fwidth(phase);
+                float pixelFade = 1.0 - smoothstep(0.45, 2.4, footprint);
+                return pixelFade * (1.0 - smoothstep(maxDistance*0.38, maxDistance, distanceToWater));
+            }
+
             Varyings vert(appdata_base input)
             {
                 Varyings output;
@@ -54,20 +61,39 @@ Shader "SeeNone/TideWater"
             {
                 float2 p = input.world.xz;
                 float t = _Time.y;
-                float a = dot(p, float2(0.96, 0.27)) + t * 1.24;
-                float b = dot(p, float2(-0.57, 1.37)) + t * 0.81 + sin(a) * 0.44;
-                float c = dot(p, float2(2.47, -1.32)) - t * 1.74;
-                float2 textureDrift = float2(sin(a + b), sin(c - a));
-                float rippleA = dot(p, float2(4.6, 6.3)) + t * 3.12 + textureDrift.x;
-                float rippleB = dot(p, float2(-8.2, 3.93)) - t * 2.3 + textureDrift.y;
                 float3 ray = _WorldSpaceCameraPos - input.world;
                 float distanceToWater = length(ray);
-                float waveFade = saturate((148.0 - distanceToWater) / 122.0);
                 float wind = lerp(1.0, 1.38, _Storm);
-                float2 swell = float2(cos(a) * 0.118 + cos(b) * 0.075, cos(a) * 0.045 - cos(b) * 0.109);
-                float2 chop = float2(cos(c) * 0.070 + cos(rippleA) * 0.033, cos(c) * 0.041 + cos(rippleB) * 0.049);
-                float3 n = normalize(float3((swell.x + chop.x) * waveFade * wind, 1.0,
-                    (swell.y + chop.y) * waveFade * wind));
+                // Independent, non-parallel world-space slopes. Attenuate a wave
+                // before its phase changes by a substantial fraction of a cycle
+                // per pixel, especially at grazing angles.
+                float2 drift = p * 0.066;
+                float2 warp = float2(sin(dot(drift,float2(0.81,0.59)) + t*0.12),
+                                     sin(dot(drift,float2(-0.42,0.91)) - t*0.09));
+                float2 q = p + warp * 0.91;
+                float a = dot(q, float2(0.71, 0.21)) - t * 1.02;
+                float b = dot(q, float2(-0.49, 1.13)) - t * 1.35;
+                float c = dot(q, float2(1.96, -1.62)) - t * 1.78;
+                float d = dot(q, float2(4.11, 5.32)) - t * 2.64;
+                float e = dot(q, float2(-7.61, 2.83)) - t * 3.17;
+                float fa = WaveBand(a, distanceToWater, 248.0);
+                float fb = WaveBand(b, distanceToWater, 198.0);
+                float fc = WaveBand(c, distanceToWater, 110.0);
+                float fd = WaveBand(d, distanceToWater, 45.0);
+                float fe = WaveBand(e, distanceToWater, 29.0);
+                float2 slope = cos(a)*fa*float2(0.105,0.031)
+                             + cos(b)*fb*float2(-0.039,0.090)
+                             + cos(c)*fc*float2(0.065,-0.054)
+                             + cos(d)*fd*float2(0.029,0.038)
+                             + cos(e)*fe*float2(-0.035,0.013);
+                float3 n = normalize(float3(slope.x*wind, 1.0, slope.y*wind));
+                // Unresolved ripple slopes broaden the lobe instead of
+                // producing high-contrast sparkling bands near the horizon.
+                float crest = saturate(0.5 + 0.26*sin(a)*fa + 0.17*sin(b)*fb + 0.07*sin(c)*fc);
+                float unresolved = (1-fa)*0.016 + (1-fb)*0.019 + (1-fc)*0.024
+                                 + (1-fd)*0.024 + (1-fe)*0.020;
+                float roughness = clamp(lerp(0.23,0.16,crest) + unresolved + _Storm*0.11,0.13,0.52);
+                float waveFade = saturate((148.0 - distanceToWater) / 122.0);
                 float3 v = ray / max(distanceToWater, 0.01);
                 float facing = saturate(dot(n, v));
                 float fresnel = 0.025 + 0.975 * pow(1.0 - facing, 4.0);
@@ -92,10 +118,13 @@ Shader "SeeNone/TideWater"
                 float underwater = step(ray.y, 0.0);
                 float depthBlend = 1.0 - exp2(-verticalDepth * 0.87);
                 half3 water = lerp(_Near.rgb * half3(1.65h, 2.13h, 1.97h), _Near.rgb, depthBlend);
-                water *= 1.0 + (textureDrift.x * 0.08 + sin(c - b) * 0.06) * waveFade;
+                water *= 1.0 + (0.045 * sin(a)*fa + 0.028*sin(b)*fb + 0.018*sin(c)*fc) * waveFade;
 
                 float foam = ShoreAlpha(p, verticalDepth, ray.y, distanceToWater);
-                float glint = pow(saturate(dot(n, normalize(v + _SunDir.xyz))), 87.0) * _Glint * (1.0 - _Storm * 0.68);
+                float normalHalf = saturate(dot(n, normalize(v + _SunDir.xyz)));
+                float exponent = clamp(2.0 / (roughness * roughness) - 2.0, 6.0, 110.0);
+                float glint = pow(normalHalf, exponent) * min(1.0,(exponent+2.0)/89.0)
+                            * _Glint * (1.0 - _Storm * 0.68);
                 half3 color = lerp(water, sky, fresnel * (1.0 - underwater * 0.49));
                 color+=half3(.012,.29,.32)*foam*_Night*foam*(1-_Storm);
                 color += glint * half3(0.98h, 0.80h, 0.58h);
