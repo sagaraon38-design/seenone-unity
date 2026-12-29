@@ -107,4 +107,4 @@ sed -i 's/hud\.ShowCombat(watcher\.Active \&\& !state\.inCave);/&\n            i
 grep -q 'private int hintIndex' "$s"
 grep -q 'hintIndex++ % 3' "$s"
 echo "Kategori ve ipuclari eklendi"
-a
+
