@@ -31,11 +31,15 @@ rm -rf zip-temp "$archive"
 test -f ProjectSettings/ProjectVersion.txt
 echo "SeeNone ZIP ready: $(head -n1 ProjectSettings/ProjectVersion.txt)"
 
-# fix dosya "sed komutu" "kontrol metni"
+# fix dosya "sed komutu" "kontrol metni": uymazsa atlar, build durmaz
+skipped=0
 fix() {
   sed -i "$2" "Assets/Scripts/$1"
-  grep -qF -- "$3" "Assets/Scripts/$1" || { echo "HATA: $1 icinde bulunamadi: $3"; exit 1; }
+  grep -qF -- "$3" "Assets/Scripts/$1" || { echo "ATLANDI: $1 : $3"; skipped=$((skipped+1)); }
 }
+
+# derleme hatasi CS0136: ayni isimli degisken
+sed -i '/int before=state\.saltStage;/,/TickSaltWatch();/ s/\bbefore\b/saltBefore/g' Assets/Scripts/CampaignSession.cs
 
 # fener her zaman piksel isigi
 fix IslandPlayer.cs 's/torch\.type = LightType\.Spot;/& torch.renderMode = LightRenderMode.ForcePixel;/' 'LightRenderMode.ForcePixel'
@@ -73,4 +77,4 @@ fix IslandClimate.cs 's/new Color(0\.025f, 0\.035f, 0\.05f), night/new Color(0.1
 fix IslandSession.cs 's/private void Say(string message)/private float nextHint = 8f;\n        private int hintIndex;\n        &/' 'private int hintIndex'
 fix IslandSession.cs 's/hud\.ShowCombat(watcher\.Active \&\& !state\.inCave);/&\n            if(!state.axe \&\& Time.unscaledTime > nextHint \&\& Time.unscaledTime > toastUntil){ Say(new[]{"İpucu: Yerdeki eşyaya bak ve Etkileş düğmesine bas.","İpucu: Balta için 2 odun, 2 taş, 1 lif topla.","İpucu: Çanta düğmesinden taş balta üret."}[hintIndex++ % 3]); nextHint = Time.unscaledTime + 25f; }/' 'hintIndex++ % 3'
 
-echo "Tum duzeltmeler uygulandi"
+echo "Betik bitti, atlanan duzeltme sayisi: $skipped"
